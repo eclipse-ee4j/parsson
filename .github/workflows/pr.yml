@@ -80,12 +80,13 @@ jobs:
           name: parsson-dist
       - name: Prepare distribution
         run: unzip -q -d image parsson-dist.zip
-      - name: Test
-        uses: gradle/gradle-build-action@v3
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: 8.7
-          build-root-directory: tck-impl
-          arguments: check -Pparsson.home=image/parsson-dist -Pparsson.impl=${{ matrix.test_suite }}
+      - name: Test
+        working-directory: tck-impl
+        run: gradle check -Pparsson.home=image/parsson-dist -Pparsson.impl=${{ matrix.test_suite }}
       - name: Upload test results
         uses: actions/upload-artifact@v7
         with:
