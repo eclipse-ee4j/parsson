@@ -413,6 +413,7 @@ final class JsonTokenizer implements Closeable {
         while (ch == 0x20 || ch == 0x09 || ch == 0x0a || ch == 0x0d) {
             if (ch == '\r') {
                 ++lineNo;
+                incrementParseCount();
                 ++readBegin;
                 ch = peek();
                 if (ch == '\n') {
@@ -425,6 +426,7 @@ final class JsonTokenizer implements Closeable {
                 ++lineNo;
                 lastLineOffset = bufferOffset+readBegin+1;
             }
+            incrementParseCount();
             ++readBegin;
             ch = peek();
         }
