@@ -359,4 +359,72 @@ public class JsonDocumentParseLimitTest {
             }
         });
     }
+
+    @Test
+    void testDocumentParseLimitWithWhitespaceInsideOpenArray() {
+        Map<String, Object> config = new HashMap<>();
+        config.put(JsonConfig.MAX_PARSING_LIMIT, 200);
+
+        // Whitespace inside an open array, the document never closes
+        String json = "[" + repeat(" ", 300);
+
+        JsonParserFactory factory = Json.createParserFactory(config);
+        JsonException e = Assertions.assertThrows(JsonException.class, () -> {
+            try (JsonParser parser = factory.createParser(new StringReader(json))) {
+                while (parser.hasNext()) {
+                    parser.next();
+                }
+            }
+        });
+        Assertions.assertTrue(e.getMessage().contains("200"), e.getMessage());
+    }
+
+    @Test
+    void testDocumentParseLimitWithWhitespaceInsideOpenObject() {
+        Map<String, Object> config = new HashMap<>();
+        config.put(JsonConfig.MAX_PARSING_LIMIT, 200);
+
+        // Whitespace inside an open object, the document never closes
+        String json = "{" + repeat(" ", 300);
+
+        JsonParserFactory factory = Json.createParserFactory(config);
+        JsonException e = Assertions.assertThrows(JsonException.class, () -> {
+            try (JsonParser parser = factory.createParser(new StringReader(json))) {
+                while (parser.hasNext()) {
+                    parser.next();
+                }
+            }
+        });
+        Assertions.assertTrue(e.getMessage().contains("200"), e.getMessage());
+    }
+
+    @Test
+    void testDocumentParseLimitWithWhitespaceOnlyBetweenTokens() {
+        Map<String, Object> config = new HashMap<>();
+        config.put(JsonConfig.MAX_PARSING_LIMIT, 200);
+
+        // Complete document, almost all of it whitespace between tokens (CR, LF and tab included)
+        String json = "[" + repeat(" \r\n\t", 60) + "1" + repeat(" \r\n\t", 60) + "]";
+
+        JsonReaderFactory factory = Json.createReaderFactory(config);
+        Assertions.assertThrows(JsonException.class, () -> {
+            try (JsonReader reader = factory.createReader(new StringReader(json))) {
+                reader.readArray();
+            }
+        });
+    }
+
+    @Test
+    void testDocumentParseLimitWithWhitespaceBelowLimit() {
+        Map<String, Object> config = new HashMap<>();
+        config.put(JsonConfig.MAX_PARSING_LIMIT, 200);
+
+        // Whitespace between tokens, the document stays under the limit
+        String json = "[" + repeat(" \r\n\t", 10) + "1" + repeat(" \r\n\t", 10) + "]";
+
+        JsonReaderFactory factory = Json.createReaderFactory(config);
+        try (JsonReader reader = factory.createReader(new StringReader(json))) {
+            Assertions.assertEquals(1, reader.readArray().size());
+        }
+    }
 }
