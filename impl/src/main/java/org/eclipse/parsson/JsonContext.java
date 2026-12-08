@@ -46,6 +46,9 @@ final class JsonContext {
     /** Default maximum number of characters to parse from one document. */
     private static final int DEFAULT_MAX_PARSING_LIMIT = 15_000_000;
 
+    /** Default maximum depth of the search of one JSON Patch array diff. */
+    private static final int DEFAULT_MAX_DIFF_DEPTH = 1000;
+
     /**
      * Custom char[] pool instance property. Can be set in properties {@code Map} only.
      */
@@ -64,6 +67,9 @@ final class JsonContext {
 
     // Maximum number of characters to parse from one document
     private final int maxParsingLimit;
+
+    // Maximum depth of the search of one JSON Patch array diff
+    private final int maxDiffDepth;
 
     // Whether JSON pretty printing is enabled
     private final boolean prettyPrinting;
@@ -84,6 +90,7 @@ final class JsonContext {
         this.bigDecimalLengthLimit = getIntConfig(JsonConfig.MAX_BIGDECIMAL_LEN, config, DEFAULT_MAX_BIGDECIMAL_LEN);
         this.depthLimit = getIntConfig(JsonConfig.MAX_DEPTH, config, DEFAULT_MAX_DEPTH);
         this.maxParsingLimit = getIntConfig(JsonConfig.MAX_PARSING_LIMIT, config, DEFAULT_MAX_PARSING_LIMIT);
+        this.maxDiffDepth = getIntConfig(JsonConfig.MAX_DIFF_DEPTH, config, DEFAULT_MAX_DIFF_DEPTH);
         this.prettyPrinting = getBooleanConfig(JsonGenerator.PRETTY_PRINTING, config);
         this.rejectDuplicateKeys = getBooleanConfig(JsonConfig.REJECT_DUPLICATE_KEYS, config);
         this.bufferPool = getBufferPool(config, defaultPool);
@@ -102,6 +109,7 @@ final class JsonContext {
         this.bigDecimalLengthLimit = getIntConfig(JsonConfig.MAX_BIGDECIMAL_LEN, config, DEFAULT_MAX_BIGDECIMAL_LEN);
         this.depthLimit = getIntConfig(JsonConfig.MAX_DEPTH, config, DEFAULT_MAX_DEPTH);
         this.maxParsingLimit = getIntConfig(JsonConfig.MAX_PARSING_LIMIT, config, DEFAULT_MAX_PARSING_LIMIT);
+        this.maxDiffDepth = getIntConfig(JsonConfig.MAX_DIFF_DEPTH, config, DEFAULT_MAX_DIFF_DEPTH);
         this.prettyPrinting = getBooleanConfig(JsonGenerator.PRETTY_PRINTING, config);
         this.rejectDuplicateKeys = getBooleanConfig(JsonConfig.REJECT_DUPLICATE_KEYS, config);
         this.bufferPool = getBufferPool(config, defaultPool);
@@ -131,6 +139,10 @@ final class JsonContext {
 
     int maxParsingLimit() {
         return maxParsingLimit;
+    }
+
+    int maxDiffDepth() {
+        return maxDiffDepth;
     }
 
     boolean prettyPrinting() {

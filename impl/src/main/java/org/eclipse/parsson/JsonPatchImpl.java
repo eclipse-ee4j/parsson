@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2023 Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026 Oracle and/or its affiliates. All rights reserved.
  *
  * This program and the accompanying materials are made available under the
  * terms of the Eclipse Public License v. 2.0, which is available at
@@ -257,70 +257,51 @@ public class JsonPatchImpl implements JsonPatch {
         }
 
         /*
-         * For array element diff, find the longest common subsequence, per
-         * http://en.wikipedia.org/wiki/Longest_common_subsequence_problem .
-         * We modify the algorithm to generate a replace if possible.
+         * For array element diff, find the elements that are common to both arrays and
+         * generate operations for the elements in between. We modify the algorithm to
+         * generate a replace if possible. Operations are generated from the start of the
+         * array, so the index of each one is its position in the target.
          */
         private void diffArray(String path, JsonArray source, JsonArray target) {
-            /* The array c keeps track of length of the subsequence. To avoid
-             * computing the equality of array elements again, we
-             * left shift its value by 1, and use the low order bit to mark
-             * that two items are equal.
-             */
-            int m = source.size();
-            int n = target.size();
-            int [][] c = new int[m+1][n+1];
-            for (int i = 0; i < m+1; i++)
-                c[i][0] = 0;
-            for (int i = 0; i < n+1; i++)
-                c[0][i] = 0;
-            for (int i = 0; i < m; i++) {
-                for (int j = 0; j < n; j++) {
-                    if (source.get(i).equals(target.get(j))) {
-                        c[i+1][j+1] = ((c[i][j]) & ~1) + 3;
-                        // 3 = (1 << 1) | 1;
+            ArrayAlignment alignment = ArrayAlignment.align(source, target, jsonContext.maxDiffDepth());
+            if (alignment.isApproximate() && isReplacingArrayCheaper(alignment, target.size())) {
+                builder.replace(path, target);
+                return;
+            }
+            for (ArrayAlignment.Hunk hunk : alignment.hunks()) {
+                int sourceStart = hunk.sourceStart();
+                int targetStart = hunk.targetStart();
+                int sourceLength = hunk.sourceLength();
+                int targetLength = hunk.targetLength();
+                int paired = Math.min(sourceLength, targetLength);
+                for (int i = 0; i < paired; i++) {
+                    String elementPath = path + '/' + (targetStart + i);
+                    JsonValue targetElement = target.get(targetStart + i);
+                    if (hunk.isSearched()) {
+                        diff(elementPath, source.get(sourceStart + i), targetElement);
                     } else {
-                        c[i+1][j+1] = Math.max(c[i+1][j], c[i][j+1]) & ~1;
+                        builder.replace(elementPath, targetElement);
                     }
                 }
+                for (int i = paired; i < targetLength; i++) {
+                    builder.add(path + '/' + (targetStart + i), target.get(targetStart + i));
+                }
+                for (int i = paired; i < sourceLength; i++) {
+                    builder.remove(path + '/' + (targetStart + paired));
+                }
             }
-
-            emit(path, source, target, c, m, n);
         }
 
-        private void emit(final String path,
-                          final JsonArray source,
-                          final JsonArray target,
-                          final int[][] c,
-                          final int i,
-                          final int j) {
-           if (i == 0) {
-               if (j > 0) {
-                   emit(path, source, target, c, i, j - 1);
-                   builder.add(path + '/' + (j - 1), target.get(j - 1));
-               }
-           } else if (j == 0) {
-               if (i > 0) {
-                   builder.remove(path + '/' + (i - 1));
-                   emit(path, source, target, c, i - 1, j);
-               }
-           } else if ((c[i][j] & 1) == 1) {
-               emit(path, source, target, c, i - 1, j - 1);
-           } else {
-               final int f = c[i][j-1] >> 1;
-               final int g = c[i-1][j] >> 1;
-               if (f > g) {
-                   emit(path, source, target, c, i, j - 1);
-                   builder.add(path + '/' + (j - 1), target.get(j - 1));
-               } else if (f < g) {
-                   builder.remove(path + '/' + (i - 1));
-                   emit(path, source, target, c, i - 1, j);
-               } else { // f == g) {
-                   diff(path + '/' + (i - 1), source.get(i - 1),
-                     target.get(j - 1));
-                   emit(path, source, target, c, i - 1, j - 1);
-               }
-           }
+        // Compares the size of the operations of an approximate alignment with that of replacing the array.
+        // An operation costs one, and so does each element of the value that it carries.
+        private static boolean isReplacingArrayCheaper(ArrayAlignment alignment, int targetSize) {
+            long operationsCost = 0;
+            for (ArrayAlignment.Hunk hunk : alignment.hunks()) {
+                int sourceLength = hunk.sourceLength();
+                int targetLength = hunk.targetLength();
+                operationsCost += 2L * targetLength + Math.max(0, sourceLength - targetLength);
+            }
+            return 1L + targetSize <= operationsCost;
         }
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2024 Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026 Oracle and/or its affiliates. All rights reserved.
  *
  * This program and the accompanying materials are made available under the
  * terms of the Eclipse Public License v. 2.0, which is available at
@@ -87,7 +87,9 @@ public class JsonPatchDiffTest {
     void shouldExecuteJsonPatchDiffOperationsToJsonDocument(JsonStructure original, JsonStructure target, JsonValue expected, Class<? extends Exception> expectedException) {
         try {
             JsonPatch diff = Json.createDiff(original, target);
+            // The expected patch fixes the current choice among equally short array patches;
             MatcherAssert.assertThat(diff, CoreMatchers.is(Json.createPatchBuilder((JsonArray) expected).build()));
+            MatcherAssert.assertThat(diff.apply(original), CoreMatchers.is(target));
             MatcherAssert.assertThat(expectedException, CoreMatchers.nullValue());
         } catch (Exception e) {
             if (expectedException == null) {
