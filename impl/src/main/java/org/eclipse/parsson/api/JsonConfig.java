@@ -67,8 +67,9 @@ public interface JsonConfig {
      * If the search reaches the limit before it finishes, the patch still transforms the source into the
      * target, but it may change elements that a longer search would have kept.
      * <p>
-     * The value limits how many insertions and deletions the search considers from each end of a changed
-     * range. A value of zero skips the search beyond the common prefix and suffix.
+     * The search considers up to and including that many insertions and deletions from each end of a
+     * changed range. A value of zero skips the search beyond the common prefix and suffix. If the depth
+     * limit stops the search and no matching elements were found, the patch can replace the whole array.
      * <p>
      * Like the other {@code MAX_*} limits, the value is read when the {@code JsonProvider} is created,
      * so a provider created earlier keeps its value.

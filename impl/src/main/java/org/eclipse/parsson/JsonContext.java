@@ -109,7 +109,8 @@ final class JsonContext {
         this.bigDecimalLengthLimit = getIntConfig(JsonConfig.MAX_BIGDECIMAL_LEN, config, DEFAULT_MAX_BIGDECIMAL_LEN);
         this.depthLimit = getIntConfig(JsonConfig.MAX_DEPTH, config, DEFAULT_MAX_DEPTH);
         this.maxParsingLimit = getIntConfig(JsonConfig.MAX_PARSING_LIMIT, config, DEFAULT_MAX_PARSING_LIMIT);
-        this.maxDiffDepth = getIntConfig(JsonConfig.MAX_DIFF_DEPTH, config, DEFAULT_MAX_DIFF_DEPTH);
+        // This constructor is used for non-patch contexts, therefore maxDiffDepth does not need to be read and validated
+        this.maxDiffDepth = DEFAULT_MAX_DIFF_DEPTH;
         this.prettyPrinting = getBooleanConfig(JsonGenerator.PRETTY_PRINTING, config);
         this.rejectDuplicateKeys = getBooleanConfig(JsonConfig.REJECT_DUPLICATE_KEYS, config);
         this.bufferPool = getBufferPool(config, defaultPool);
