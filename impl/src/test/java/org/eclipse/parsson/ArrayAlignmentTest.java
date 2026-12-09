@@ -83,8 +83,8 @@ public class ArrayAlignmentTest {
             int[] target = randomInts(random);
             int depthCap = 1 + random.nextInt(6);
             int changes = source.length + target.length - 2 * longestCommonSubsequence(source, target);
-            // The middle of an optimal path is found within the cap when there are at most 2 * cap - 2 changes
-            if (changes > 2 * depthCap - 2) {
+            // The middle of an optimal path is found within the cap when there are at most 2 * cap changes.
+            if (changes > 2 * depthCap) {
                 continue;
             }
             JsonArray sourceArray = toArray(source);

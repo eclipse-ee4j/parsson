@@ -323,6 +323,9 @@ final class ArrayAlignment {
     }
 
     private SearchResult search(SubProblem p) {
+        if (maxDepth == 0) {
+            return SearchResult.TOO_DEEP;
+        }
         int sourceLength = p.sourceLength();
         int targetLength = p.targetLength();
         int maxD = (sourceLength + targetLength + 1) / 2;
@@ -337,7 +340,7 @@ final class ArrayAlignment {
         int delta = sourceLength - targetLength;
         forward.reset(offset, delta);
         reverse.reset(offset, delta);
-        for (int d = 0; d < limit; d++) {
+        for (int d = 0; d <= limit; d++) {
             if (forward.extend(p, d)) {
                 return split(p, forward.splitSource, forward.splitTarget);
             }
