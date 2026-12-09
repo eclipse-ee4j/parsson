@@ -329,11 +329,11 @@ public class JsonParserImpl implements JsonParser {
 
     @Override
     public JsonLocation getLocation() {
-        return tokenizer.getLocation();
+        return tokenizer.location(true);
     }
 
     public JsonLocation getLastCharLocation() {
-        return tokenizer.getLastCharLocation();
+        return tokenizer.location(false);
     }
 
     @Override
@@ -451,7 +451,7 @@ public class JsonParserImpl implements JsonParser {
     }
 
     private JsonParsingException parsingException(JsonToken token, String expectedTokens) {
-        JsonLocation location = getLastCharLocation();
+        JsonLocation location = tokenizer.location(token == JsonToken.EOF);
         return new JsonParsingException(
                 JsonMessages.PARSER_INVALID_TOKEN(token, location, expectedTokens), location);
     }
