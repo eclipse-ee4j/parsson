@@ -104,6 +104,33 @@ public class ArrayAlignmentTest {
     }
 
     @Test
+    void exactAlignmentsNeverExceedTwiceDepthCapOrLengthDifference() {
+        Random random = new Random(SEED);
+        int[] depths = {0, 1, 2, 3, 5, 10};
+        for (int i = 0; i < 5_000; i++) {
+            int[] source = randomInts(random);
+            int[] target = randomInts(random);
+            JsonArray sourceArray = toArray(source);
+            JsonArray targetArray = toArray(target);
+            for (int depthCap : depths) {
+                ArrayAlignment alignment = ArrayAlignment.align(sourceArray, targetArray, depthCap);
+                if (alignment.isApproximate()) {
+                    continue;
+                }
+                int editedPositions = 0;
+                for (ArrayAlignment.Hunk hunk : alignment.hunks()) {
+                    Assertions.assertTrue(hunk.isSearched());
+                    editedPositions += Math.max(hunk.sourceLength(), hunk.targetLength());
+                }
+                int maxExactEdits = Math.max(Math.abs(source.length - target.length), 2 * depthCap);
+                Assertions.assertTrue(editedPositions <= maxExactEdits,
+                        "seed " + SEED + ", iteration " + i + ", depth cap " + depthCap
+                                + ", editedPositions " + editedPositions + " > " + maxExactEdits);
+            }
+        }
+    }
+
+    @Test
     void zeroDepthCapYieldsUnsearchedHunk() {
         JsonArray source = toArray(new int[] {1, 2, 3, 4, 5, 6});
         JsonArray target = toArray(new int[] {1, 7, 3, 8, 8, 6});

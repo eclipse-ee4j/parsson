@@ -70,6 +70,9 @@ public interface JsonConfig {
      * The search considers up to and including that many insertions and deletions from each end of a
      * changed range. A value of zero skips the search beyond the common prefix and suffix. If the depth
      * limit stops the search and no matching elements were found, the patch can replace the whole array.
+     * To limit the cost of applying individual array edits, the patch replaces the whole array if the
+     * number of element positions to edit exceeds twice the configured depth or 128, whichever is greater.
+     * Edits inside a nested value count as one position in the containing array.
      * <p>
      * Like the other {@code MAX_*} limits, the value is read when the {@code JsonProvider} is created,
      * so a provider created earlier keeps its value.

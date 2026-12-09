@@ -213,6 +213,9 @@ public class JsonPatchImpl implements JsonPatch {
     }
 
     static class DiffGenerator {
+        // Allow small patches even when the search is disabled or has a low depth limit.
+        private static final int MIN_ARRAY_EDIT_BUDGET = 128;
+
         private JsonPatchBuilder builder;
         private final JsonContext jsonContext;
 
@@ -263,8 +266,16 @@ public class JsonPatchImpl implements JsonPatch {
          * array, so the index of each one is its position in the target.
          */
         private void diffArray(String path, JsonArray source, JsonArray target) {
-            ArrayAlignment alignment = ArrayAlignment.align(source, target, jsonContext.maxDiffDepth());
-            if (alignment.isApproximate() && isReplacingArrayCheaper(alignment, target.size())) {
+            int maxDepth = jsonContext.maxDiffDepth();
+            int editBudget = Math.max(MIN_ARRAY_EDIT_BUDGET, 2 * maxDepth);
+            if (Math.abs(source.size() - target.size()) > editBudget) {
+                builder.replace(path, target);
+                return;
+            }
+
+            ArrayAlignment alignment = ArrayAlignment.align(source, target, maxDepth);
+            if (alignment.isApproximate() && (hasNoMatchedElements(alignment, target.size())
+                    || isReplacingArrayCheaper(alignment, editBudget))) {
                 builder.replace(path, target);
                 return;
             }
@@ -292,17 +303,21 @@ public class JsonPatchImpl implements JsonPatch {
             }
         }
 
-        // Compares the size of the operations of an approximate alignment with that of replacing the array.
-        // An operation costs one, and so does each element of the value that it carries.
-        private static boolean isReplacingArrayCheaper(ArrayAlignment alignment, int targetSize) {
-            long operationsCost = 0;
+        // Adjacent changes merge into a single hunk, so any matched elements leave a gap in the target.
+        private static boolean hasNoMatchedElements(ArrayAlignment alignment, int targetSize) {
+            return alignment.hunks().size() == 1 && alignment.hunks().get(0).targetLength() == targetSize;
+        }
+
+        private static boolean isReplacingArrayCheaper(ArrayAlignment alignment, int editBudget) {
             for (ArrayAlignment.Hunk hunk : alignment.hunks()) {
-                int sourceLength = hunk.sourceLength();
-                int targetLength = hunk.targetLength();
-                operationsCost += 2L * targetLength + Math.max(0, sourceLength - targetLength);
+                // Count each paired element once, plus any unpaired additions or removals.
+                int edits = Math.max(hunk.sourceLength(), hunk.targetLength());
+                if (edits > editBudget) {
+                    return true;
+                }
+                editBudget -= edits;
             }
-            return 1L + targetSize <= operationsCost;
+            return false;
         }
     }
 }
-

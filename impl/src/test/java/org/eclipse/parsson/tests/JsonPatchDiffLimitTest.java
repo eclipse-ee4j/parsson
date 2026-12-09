@@ -16,10 +16,13 @@
 
 package org.eclipse.parsson.tests;
 
+import java.io.StringReader;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 
@@ -28,7 +31,9 @@ import jakarta.json.JsonArray;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonException;
 import jakarta.json.JsonObject;
+import jakarta.json.JsonObjectBuilder;
 import jakarta.json.JsonPatch;
+import jakarta.json.JsonReader;
 import jakarta.json.JsonStructure;
 import jakarta.json.JsonValue;
 import jakarta.json.spi.JsonProvider;
@@ -38,6 +43,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -155,13 +161,128 @@ public class JsonPatchDiffLimitTest {
     }
 
     @Test
-    void depthCapReplacesWholeArrayWhenCheaper() {
+    void depthCapReplacesWholeArrayWhenNoMatchesAreFound() {
         // Nothing is common, so replacing the whole array is the cheapest patch
         JsonArray source = numbers(20, 0);
         JsonArray target = numbers(20, 100);
         JsonPatch patch = diffAndAssertApplies(source, target, 5);
         Assertions.assertEquals(1, patch.toJsonArray().size());
         Assertions.assertEquals("", patch.toJsonArray().getJsonObject(0).getString("path"));
+    }
+
+    @Test
+    void depthCapDoesNotCopyLargeMatchingElement() {
+        char[] chars = new char[100_000];
+        Arrays.fill(chars, 'x');
+        String shared = new String(chars);
+        JsonPatch patch = diffAndAssertApplies(array(shared, 1, 2), array(shared, 3, 4), 0);
+        Assertions.assertEquals(Json.createPatchBuilder().replace("/1", 3).replace("/2", 4).build().toJsonArray(),
+                patch.toJsonArray());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 128", "80, 160"})
+    void arrayEditBudgetPreservesMatchesAtTheLimit(int depth, int budget) {
+        int size = budget + 1;
+        JsonArray source = numbers(size, 0);
+        JsonArray target = Json.createArrayBuilder(numbers(size, -size)).set(0, 0).build();
+
+        JsonArray operations = diffAndAssertApplies(source, target, depth).toJsonArray();
+        Assertions.assertEquals(budget, operations.size());
+        Assertions.assertEquals("/1", operations.getJsonObject(0).getString("path"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 128", "80, 160"})
+    void arrayEditBudgetReplacesWholeArrayDespiteMatchingPrefix(int depth, int budget) {
+        int size = budget + 2;
+        JsonArray source = numbers(size, 0);
+        JsonArray target = Json.createArrayBuilder(numbers(size, -size)).set(0, 0).build();
+
+        assertWholeArrayReplacement(source, target, depth);
+    }
+
+    @Test
+    void arrayEditBudgetAlsoAppliesToPureAddsAndRemoves() {
+        JsonArray empty = array();
+        JsonArray atLimit = numbers(2000, 0);
+        JsonArray overLimit = numbers(2001, 0);
+
+        Assertions.assertEquals(2000, diffAndAssertApplies(empty, atLimit, DEFAULT_DEPTH).toJsonArray().size());
+        Assertions.assertEquals(2000, diffAndAssertApplies(atLimit, empty, DEFAULT_DEPTH).toJsonArray().size());
+        assertWholeArrayReplacement(empty, overLimit, DEFAULT_DEPTH);
+        assertWholeArrayReplacement(overLimit, empty, DEFAULT_DEPTH);
+    }
+
+    @Test
+    void exactSearchReachesTwiceDepthBudgetThenReplacesBelowIt() {
+        // 80 separated removals and 80 separated additions: equal array sizes, 160 exact hunks at depth 80
+        JsonArrayBuilder sourceBuilder = Json.createArrayBuilder();
+        JsonArrayBuilder targetBuilder = Json.createArrayBuilder();
+        for (int i = 0; i < 80; i++) {
+            sourceBuilder.add(-1 - i).add(i);
+            targetBuilder.add(i);
+        }
+        for (int i = 80; i < 160; i++) {
+            sourceBuilder.add(i);
+            targetBuilder.add(i).add(-1 - i);
+        }
+        JsonArray source = sourceBuilder.build();
+        JsonArray target = targetBuilder.build();
+
+        Assertions.assertEquals(160, diffAndAssertApplies(source, target, 80).toJsonArray().size());
+        assertWholeArrayReplacement(source, target, 79);
+    }
+
+    @Test
+    void nestedValueEditsCountAsOnePositionInContainingArray() {
+        JsonArrayBuilder source = Json.createArrayBuilder().add("unchanged");
+        JsonArrayBuilder target = Json.createArrayBuilder().add("unchanged");
+        for (int i = 0; i < 10; i++) {
+            JsonObject first = numberedFields(20, 0);
+            JsonObject second = numberedFields(20, 1000 + i * 20);
+            source.add(first);
+            target.add(second);
+        }
+        // 10 modified elements <= budget 128 at depth 10, even though inner object diffs emit 200 operations
+        JsonArray operations = diffAndAssertApplies(source.build(), target.build(), 10).toJsonArray();
+        Assertions.assertEquals(200, operations.size());
+        for (JsonValue operation : operations) {
+            Assertions.assertNotEquals("", operation.asJsonObject().getString("path"));
+            Assertions.assertFalse(isInside(operation, 0), "Matched element at /0 should stay untouched");
+        }
+    }
+
+    private static JsonObject numberedFields(int count, int valueStart) {
+        JsonObjectBuilder builder = Json.createObjectBuilder();
+        for (int i = 0; i < count; i++) {
+            builder.add("k" + i, valueStart + i);
+        }
+        return builder.build();
+    }
+
+    @Test
+    void arrayEditBudgetReplacesOnlyNestedArray() {
+        JsonArray changed = numbers(129, 0);
+        JsonObject source = Json.createObjectBuilder().add("items", array()).add("other", 42).build();
+        JsonObject target = Json.createObjectBuilder(source).add("items", changed).build();
+
+        JsonPatch patch = diffAndAssertApplies(source, target, 0);
+        Assertions.assertEquals(Json.createPatchBuilder().replace("/items", changed).build().toJsonArray(),
+                patch.toJsonArray());
+    }
+
+    private static void assertWholeArrayReplacement(JsonArray source, JsonArray target, int depth) {
+        JsonPatch patch = diffAndAssertApplies(source, target, depth);
+        Assertions.assertEquals(Json.createPatchBuilder().replace("", target).build().toJsonArray(),
+                patch.toJsonArray());
+    }
+
+    @Test
+    void depthOneFindsMatchingElementsInRotation() {
+        JsonPatch patch = diffAndAssertApplies(array(1, 2, 3), array(2, 3, 1), 1);
+        Assertions.assertEquals(Json.createPatchBuilder().remove("/0").add("/2", 1).build().toJsonArray(),
+                patch.toJsonArray());
     }
 
     @Test
@@ -527,6 +648,14 @@ public class JsonPatchDiffLimitTest {
             Assertions.assertEquals("", patch.toJsonArray().getJsonObject(0).getString("path"));
         } finally {
             setDepth(DEFAULT_DEPTH);
+        }
+    }
+
+    @Test
+    void readerFactoryIgnoresDiffDepthInConfigMap() {
+        try (JsonReader reader = Json.createReaderFactory(Collections.singletonMap(JsonConfig.MAX_DIFF_DEPTH, "many"))
+                .createReader(new StringReader("[1]"))) {
+            Assertions.assertEquals(array(1), reader.readArray());
         }
     }
 
