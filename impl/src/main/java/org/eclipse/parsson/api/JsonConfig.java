@@ -60,6 +60,33 @@ public interface JsonConfig {
     String MAX_PARSING_LIMIT = "org.eclipse.parsson.maxParsingLimit";
 
     /**
+     * Limits how far {@code createDiff} searches for matching array elements.
+     * The search tries to keep as many elements unchanged and in the same order as possible.
+     * This does not necessarily produce the fewest patch operations.
+     * <p>
+     * If the search reaches the limit before it finishes, the patch still transforms the source into the
+     * target, but it may change elements that a longer search would have kept.
+     * <p>
+     * The search considers up to and including that many insertions and deletions from each end of a
+     * changed range. A value of zero skips the search beyond the common prefix and suffix. If the depth
+     * limit stops the search and no matching elements were found, the patch can replace the whole array.
+     * To limit the cost of applying individual array edits, the patch replaces the whole array if the
+     * number of element positions to edit exceeds twice the configured depth or 128, whichever is greater.
+     * Edits inside a nested value count as one position in the containing array.
+     * <p>
+     * Like the other {@code MAX_*} limits, the value is read when the {@code JsonProvider} is created,
+     * so a provider created earlier keeps its value.
+     * <p>
+     * This property applies to {@code createDiff} only. Because {@code createDiff} takes no
+     * configuration map, it is read from the system property of the same name.
+     * <p>
+     * A negative value is treated as zero. The output of array diffs may differ from earlier versions.
+     * <p>
+     * Default value is set to {@code 1000}.
+     */
+    String MAX_DIFF_DEPTH = "org.eclipse.parsson.maxDiffDepth";
+
+    /**
      * Configuration property to reject duplicate keys.
      * The value of the property could be anything.
      *
