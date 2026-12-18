@@ -143,12 +143,12 @@ final class JsonTokenizer implements Closeable {
             if (inPlace) {
                 int ch;
                 while(readBegin < readEnd && ((ch=buf[readBegin]) >= 0x20) && ch != '\\') {
-                    incrementParseCount();
                     if (ch == '"') {
-                        storeEnd = readBegin++; // ++ to consume quote char
+                        storeEnd = readBegin;
+                        consume();              // consume quote char
                         return;                 // Got the entire string
                     }
-                    readBegin++;                // consume unescaped char
+                    consume();                  // consume unescaped char
                 }
                 storeEnd = readBegin;
             }
@@ -222,8 +222,7 @@ final class JsonTokenizer implements Closeable {
     // of resizing, filling up the buf, adjusting the pointers
     private int readNumberChar() {
         if (readBegin < readEnd) {
-            incrementParseCount();
-            return buf[readBegin++];
+            return consume();
         } else {
             storeEnd = readBegin;
             return read();
@@ -340,25 +339,11 @@ final class JsonTokenizer implements Closeable {
      */
     JsonToken nextToken() {
         reset();
-        int ch = read();
-
-        // whitespace
-        while (ch == 0x20 || ch == 0x09 || ch == 0x0a || ch == 0x0d) {
-            if (ch == '\r') {
-                ++lineNo;
-                ch = read();
-                if (ch == '\n') {
-                    lastLineOffset = bufferOffset+readBegin;
-                } else {
-                    lastLineOffset = bufferOffset+readBegin-1;
-                    continue;
-                }
-            } else if (ch == '\n') {
-                ++lineNo;
-                lastLineOffset = bufferOffset+readBegin;
-            }
-            ch = read();
+        int ch = skipWhitespace();
+        if (ch == -1) {
+            return JsonToken.EOF;
         }
+        consume();
 
         switch (ch) {
             case '"':
@@ -398,8 +383,6 @@ final class JsonTokenizer implements Closeable {
             case '-':
                 readNumber(ch);
                 return JsonToken.NUMBER;
-            case -1:
-                return JsonToken.EOF;
             default:
                 throw unexpectedChar(ch);
         }
@@ -407,40 +390,40 @@ final class JsonTokenizer implements Closeable {
 
     boolean hasNextToken() {
         reset();
-        int ch = peek();
+        return skipWhitespace() != -1;
+    }
 
-        // whitespace
+    // Consumes whitespace and returns the next character without consuming it,
+    // or -1 at end of input
+    private int skipWhitespace() {
+        int ch = peek();
         while (ch == 0x20 || ch == 0x09 || ch == 0x0a || ch == 0x0d) {
+            consume();
             if (ch == '\r') {
                 ++lineNo;
-                ++readBegin;
                 ch = peek();
                 if (ch == '\n') {
-                    lastLineOffset = bufferOffset+readBegin+1;
+                    consume();
+                    lastLineOffset = bufferOffset+readBegin;
                 } else {
                     lastLineOffset = bufferOffset+readBegin;
                     continue;
                 }
             } else if (ch == '\n') {
                 ++lineNo;
-                lastLineOffset = bufferOffset+readBegin+1;
+                lastLineOffset = bufferOffset+readBegin;
             }
-            ++readBegin;
             ch = peek();
         }
-        return ch != -1;
+        return ch;
     }
 
     private int peek() {
         try {
             if (readBegin == readEnd) {     // need to fill the buffer
-                int len = fillBuf();
-                if (len == -1) {
+                if (fillBuf() == -1) {
                     return -1;
                 }
-                assert len != 0;
-                readBegin = storeEnd;
-                readEnd = readBegin+len;
             }
             return buf[readBegin];
         } catch (IOException ioe) {
@@ -448,34 +431,26 @@ final class JsonTokenizer implements Closeable {
         }
     }
 
-    // Gives the location of the last char. Used for
-    // JsonParsingException.getLocation
-    JsonLocation getLastCharLocation() {
-        // Already read the char, so subtracting -1
-        return new JsonLocationImpl(lineNo, bufferOffset +readBegin-lastLineOffset, bufferOffset +readBegin-1);
-    }
-
-    // Gives the parser location. Used for JsonParser.getLocation
-    JsonLocation getLocation() {
-        return new JsonLocationImpl(lineNo, bufferOffset +readBegin-lastLineOffset+1, bufferOffset +readBegin);
+    // Gives the position just after the last consumed char if atEnd, otherwise
+    // the location of that char. Used for JsonParsingException and JsonParser.getLocation
+    JsonLocation location(boolean atEnd) {
+        long consumed = bufferOffset + readBegin;
+        if (atEnd) {
+            return new JsonLocationImpl(lineNo, consumed - lastLineOffset + 1, consumed);
+        }
+        return new JsonLocationImpl(lineNo, consumed - lastLineOffset, consumed - 1);
     }
 
     private int read() {
-        try {
-            if (readBegin == readEnd) {     // need to fill the buffer
-                int len = fillBuf();
-                if (len == -1) {
-                    return -1;
-                }
-                assert len != 0;
-                readBegin = storeEnd;
-                readEnd = readBegin+len;
-            }
-            incrementParseCount();
-            return buf[readBegin++];
-        } catch (IOException ioe) {
-            throw new JsonException(JsonMessages.TOKENIZER_IO_ERR(), ioe);
-        }
+        int ch = peek();
+        return ch == -1 ? -1 : consume();
+    }
+
+    // Consumes the character at readBegin, which the caller has already
+    // confirmed is buffered (readBegin < readEnd)
+    private int consume() {
+        incrementParseCount();
+        return buf[readBegin++];
     }
 
     private void incrementParseCount() {
@@ -484,32 +459,30 @@ final class JsonTokenizer implements Closeable {
         }
     }
 
+    // Moves the stored data to the start of the buf (or doubles the buf if it is
+    // full), fills the rest of the buf and sets the read window. Returns -1 at end
+    // of input, with no chars left to read.
     private int fillBuf() throws IOException {
-        if (storeEnd != 0) {
-            int storeLen = storeEnd-storeBegin;
-            if (storeLen > 0) {
-                // there is some store data
-                if (storeLen == buf.length) {
-                    // buffer is full, double the capacity
-                    char[] doubleBuf = Arrays.copyOf(buf, 2 * buf.length);
-                    jsonContext.bufferPool().recycle(buf);
-                    buf = doubleBuf;
-                } else {
-                    // Left shift all the stored data to make space
-                    System.arraycopy(buf, storeBegin, buf, 0, storeLen);
-                    storeEnd = storeLen;
-                    storeBegin = 0;
-                    bufferOffset += readBegin-storeEnd;
-                }
-            } else {
-                storeBegin = storeEnd = 0;
-                bufferOffset += readBegin;
-            }
-        } else {
-            bufferOffset += readBegin;
+        int storeLen = storeEnd-storeBegin;
+        if (storeLen == buf.length) {
+            // buffer is full, double the capacity
+            char[] doubleBuf = Arrays.copyOf(buf, 2 * buf.length);
+            jsonContext.bufferPool().recycle(buf);
+            buf = doubleBuf;
+        } else if (storeLen > 0) {
+            // Left shift all the stored data to make space
+            System.arraycopy(buf, storeBegin, buf, 0, storeLen);
         }
-        // Fill the rest of the buf
-        return reader.read(buf, storeEnd, buf.length-storeEnd);
+        // bufferOffset includes the consumed chars, so the read position restarts
+        // after the stored data
+        bufferOffset += readBegin-storeLen;
+        storeBegin = 0;
+        storeEnd = storeLen;
+        int len = reader.read(buf, storeEnd, buf.length-storeEnd);
+        assert len != 0;
+        readBegin = storeEnd;
+        readEnd = storeEnd+Math.max(len, 0);
+        return len;
     }
 
     // state associated with the current token is no more valid
@@ -604,13 +577,13 @@ final class JsonTokenizer implements Closeable {
     }
 
     private JsonParsingException unexpectedChar(int ch) {
-        JsonLocation location = getLastCharLocation();
+        JsonLocation location = location(ch == -1);
         return new JsonParsingException(
             JsonMessages.TOKENIZER_UNEXPECTED_CHAR(ch, location), location);
     }
 
     private JsonParsingException expectedChar(int unexpected, char expected) {
-        JsonLocation location = getLastCharLocation();
+        JsonLocation location = location(unexpected == -1);
         return new JsonParsingException(
                 JsonMessages.TOKENIZER_EXPECTED_CHAR(unexpected, location, expected), location);
     }
